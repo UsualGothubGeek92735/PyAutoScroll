@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 import time
@@ -127,8 +128,8 @@ def parse_args() -> argparse.Namespace:
         help="run the browser without a visible window",
     )
     args = parser.parse_args()
-    if args.interval <= 0:
-        parser.error("--interval must be greater than zero")
+    if not math.isfinite(args.interval) or args.interval <= 0:
+        parser.error("--interval must be a finite number greater than zero")
     return args
 
 

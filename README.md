@@ -51,6 +51,12 @@ Options:
 - `--interval SECONDS`: change the video check interval (default: 0.5).
 - `--headless`: run without a visible browser window.
 
+Validate the command-line options locally with:
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
 ## GitHub releases
 
 The GitHub Actions workflow at `.github/workflows/release.yml` checks the
