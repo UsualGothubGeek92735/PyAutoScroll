@@ -15,10 +15,12 @@ class ParseArgsTests(unittest.TestCase):
     def test_rejects_non_positive_or_non_finite_interval(self):
         for interval in ("0", "-1", "nan", "inf"):
             with self.subTest(interval=interval):
-                with patch.object(sys, "argv", ["main.py", "--interval", interval]):
-                    with contextlib.redirect_stderr(io.StringIO()):
-                        with self.assertRaises(SystemExit) as error:
-                            parse_args()
+                with (
+                    patch.object(sys, "argv", ["main.py", "--interval", interval]),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as error,
+                ):
+                    parse_args()
                 self.assertEqual(error.exception.code, 2)
 
 

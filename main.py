@@ -1,4 +1,4 @@
-"""Scroll past finished YouTube videos in Chrome or Microsoft Edge."""
+"""Automatically scroll past finished YouTube videos in Chrome or Edge."""
 
 from __future__ import annotations
 
@@ -9,17 +9,17 @@ import sys
 import time
 from pathlib import Path
 
-from selenium import webdriver
-from selenium.common.exceptions import (
-    SessionNotCreatedException,
-    WebDriverException,
+from playwright.sync_api import (
+    BrowserContext,
+    Playwright,
+    sync_playwright,
 )
-from selenium.webdriver.chrome.options import Options as ChromeOptions
-from selenium.webdriver.edge.options import Options as EdgeOptions
+from playwright.sync_api import (
+    Error as PlaywrightError,
+)
 
 YOUTUBE_HOME = "https://www.youtube.com/"
-END_CHECK_SCRIPT = r"""
-return (() => {
+END_CHECK_SCRIPT = r"""() => {
   for (const video of document.querySelectorAll("video")) {
     const source = video.currentSrc || video.src;
     if (video.dataset.pyAutoScrollSource !== source) {
@@ -63,8 +63,7 @@ return (() => {
     return { scrolled: true, kind: "video" };
   }
   return { scrolled: false };
-})();
-"""
+}"""
 
 
 def default_profile_dir(browser: str) -> Path:
@@ -74,23 +73,18 @@ def default_profile_dir(browser: str) -> Path:
     return base / "PyAutoScroll" / f"{browser.title()}Profile"
 
 
-def create_driver(browser: str, profile_dir: Path, headless: bool) -> webdriver.Remote:
+def launch_browser(
+    playwright: Playwright, browser: str, profile_dir: Path, headless: bool
+) -> BrowserContext:
+    """Launch an installed Chrome or Edge using a dedicated persistent profile."""
     profile_dir.mkdir(parents=True, exist_ok=True)
-
-    if browser == "chrome":
-        options = ChromeOptions()
-        options.add_argument(f"--user-data-dir={profile_dir}")
-        options.add_argument("--start-maximized")
-        if headless:
-            options.add_argument("--headless=new")
-        return webdriver.Chrome(options=options)
-
-    options = EdgeOptions()
-    options.add_argument(f"--user-data-dir={profile_dir}")
-    options.add_argument("--start-maximized")
-    if headless:
-        options.add_argument("--headless=new")
-    return webdriver.Edge(options=options)
+    channel = "chrome" if browser == "chrome" else "msedge"
+    return playwright.chromium.launch_persistent_context(
+        user_data_dir=str(profile_dir),
+        channel=channel,
+        headless=headless,
+        args=["--start-maximized"],
+    )
 
 
 def parse_args() -> argparse.Namespace:
@@ -133,54 +127,58 @@ def parse_args() -> argparse.Namespace:
     return args
 
 
+def monitor_pages(context: BrowserContext, interval: float) -> None:
+    """Check every open web tab until interrupted or the browser closes."""
+    while True:
+        for page in context.pages:
+            if page.is_closed() or not page.url.startswith(("http://", "https://")):
+                continue
+
+            try:
+                result = page.evaluate(END_CHECK_SCRIPT)
+            except PlaywrightError as error:
+                if page.is_closed():
+                    continue
+                raise RuntimeError(f"Could not inspect browser page {page.url}: {error}") from error
+
+            if result and result.get("scrolled"):
+                print(f"Finished {result['kind']} on {page.url}; scrolling past it.")
+
+        time.sleep(interval)
+
+
 def main() -> int:
     args = parse_args()
     profile_dir = args.profile_dir or default_profile_dir(args.browser)
 
     try:
-        driver = create_driver(args.browser, profile_dir, args.headless)
-    except SessionNotCreatedException as error:
-        print(
-            f"Could not start {args.browser.title()}. Make sure it is installed "
-            "and that no other process is using the PyAutoScroll profile.\n"
-            f"Details: {error}",
-            file=sys.stderr,
-        )
-        return 1
-    except WebDriverException as error:
-        print(
-            f"Could not start {args.browser.title()}. Check that the browser is "
-            "installed and that Selenium Manager can download/find its driver.\n"
-            f"Details: {error}",
-            file=sys.stderr,
-        )
-        return 1
-
-    try:
-        driver.get(args.url)
-        print(
-            f"Opened {args.browser.title()} at {args.url}\n"
-            f"Using profile: {profile_dir}\n"
-            "Navigate to YouTube videos in this window. Press Ctrl+C to stop."
-        )
-        while True:
+        with sync_playwright() as playwright:
+            context = launch_browser(playwright, args.browser, profile_dir, args.headless)
             try:
-                result = driver.execute_script(END_CHECK_SCRIPT)
-            except WebDriverException as error:
-                print(f"Lost control of the browser: {error}", file=sys.stderr)
-                return 1
-
-            if result and result.get("scrolled"):
-                print(f"Finished {result['kind']}; scrolling past it.")
-            time.sleep(args.interval)
+                page = context.pages[0] if context.pages else context.new_page()
+                page.goto(args.url, wait_until="domcontentloaded")
+                print(
+                    f"Opened {args.browser.title()} at {args.url}\n"
+                    f"Using profile: {profile_dir}\n"
+                    "Navigate to YouTube videos in this window. Press Ctrl+C to stop."
+                )
+                monitor_pages(context, args.interval)
+            finally:
+                context.close()
     except KeyboardInterrupt:
         print("\nStopping PyAutoScroll.")
         return 0
-    except WebDriverException as error:
-        print(f"Browser navigation failed: {error}", file=sys.stderr)
+    except PlaywrightError as error:
+        print(
+            f"Could not run PyAutoScroll in {args.browser.title()}: {error}\n"
+            "Check that the browser is installed, is not already using the "
+            "PyAutoScroll profile, and that requirements were installed.",
+            file=sys.stderr,
+        )
         return 1
-    finally:
-        driver.quit()
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

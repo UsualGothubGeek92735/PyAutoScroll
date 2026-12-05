@@ -9,14 +9,17 @@ need a YouTube API key or remote-debugging flags.
 
 - Python 3.10 or newer
 - Google Chrome or Microsoft Edge installed
-- Internet access the first time Selenium Manager needs to find or download a
-  compatible browser driver
+- Internet access to install the Python Playwright package (Playwright does not
+  need to download a browser when using an installed Chrome or Edge channel)
 
 ## Install
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
+
+The script launches your installed Chrome or Edge directly; it does not
+download a separate browser driver.
 
 ## Run
 
@@ -40,8 +43,8 @@ python main.py --browser chrome --url "https://www.youtube.com/watch?v=VIDEO_ID"
 
 The script opens a separate, persistent PyAutoScroll browser profile so it
 doesn't interfere with an already-running browser profile. Sign in to YouTube
-in that window if needed. Keep that window open while the script runs; press
-Ctrl+C in the terminal to stop it.
+in that window if needed. It monitors all web tabs opened in that window. Keep
+the window open while the script runs; press Ctrl+C in the terminal to stop it.
 
 Options:
 
